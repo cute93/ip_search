@@ -5,6 +5,7 @@ scan:
   modes:
     discovery: "-sn"
     full: "-sV -O --max-rate 300"
+    local_discovery: "-sn --script nbstat"
 
 db:
   path: "data/ip_search.db"

@@ -1,10 +1,23 @@
+import re
 from datetime import datetime, timezone
 
 import nmap
 
+NBSTAT_NAME_RE = re.compile(r"NetBIOS name:\s*([^,\s]+)")
+
 
 class ScanError(RuntimeError):
     pass
+
+
+def _nbstat_hostname(host_data) -> str | None:
+    for script in host_data.get("hostscript", []):
+        if script.get("id") != "nbstat":
+            continue
+        match = NBSTAT_NAME_RE.search(script.get("output", ""))
+        if match:
+            return match.group(1)
+    return None
 
 
 def run_scan(targets: list[str], nmap_args: str) -> dict:
@@ -31,6 +44,8 @@ def run_scan(targets: list[str], nmap_args: str) -> dict:
         vendor = host_data.get("vendor", {}).get(mac) if mac else None
         hostnames = host_data.get("hostnames", [])
         hostname = hostnames[0]["name"] if hostnames and hostnames[0].get("name") else None
+        if not hostname:
+            hostname = _nbstat_hostname(host_data)
 
         os_guess = None
         os_accuracy = None

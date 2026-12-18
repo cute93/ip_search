@@ -6,13 +6,19 @@
 <style>
   body { font-family: "Malgun Gothic", -apple-system, sans-serif; max-width: 960px; margin: 40px auto; padding: 0 16px; color: #1a1a1a; }
   h1 { font-size: 20px; }
-  .form-row { display: flex; gap: 8px; margin-bottom: 16px; }
+  .primary-row { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; }
+  .form-row { display: flex; gap: 8px; margin: 12px 0; }
   input[type=text] { flex: 1; padding: 8px; font-size: 14px; }
   select, button { padding: 8px 12px; font-size: 14px; }
   button { cursor: pointer; }
   button:disabled { cursor: not-allowed; opacity: 0.6; }
+  #scanLocalBtn { font-size: 15px; padding: 10px 16px; }
+  #csvBtn[disabled] { display: none; }
+  details { margin: 16px 0; }
+  summary { cursor: pointer; color: #555; font-size: 13px; }
   #status { margin-bottom: 12px; color: #555; min-height: 1.2em; }
   #error { color: #c0392b; margin-bottom: 12px; }
+  #warning { color: #a96b00; margin-bottom: 12px; }
   #meta { color: #555; font-size: 13px; margin-bottom: 8px; }
   table { width: 100%; border-collapse: collapse; font-size: 13px; }
   th, td { border-bottom: 1px solid #ddd; padding: 6px 8px; text-align: left; white-space: nowrap; }
@@ -21,31 +27,47 @@
 </head>
 <body>
   <h1>내부망 IP 조사</h1>
-  <div class="form-row">
-    <input id="target" type="text" placeholder="예: 10.13.55.0/24 또는 10.13.55.0-255">
-    <select id="mode">
-      <option value="discovery">discovery (빠른 활성 호스트 탐지)</option>
-      <option value="full">full (포트/서비스/OS 포함, 느림)</option>
-    </select>
-    <button id="scanBtn">스캔 시작</button>
+
+  <div class="primary-row">
+    <button id="scanLocalBtn">내 네트워크 스캔</button>
+    <button id="csvBtn" disabled>CSV 다운로드</button>
   </div>
+
+  <details>
+    <summary>직접 입력하기</summary>
+    <div class="form-row">
+      <input id="target" type="text" placeholder="예: 10.13.55.0/24 또는 10.13.55.0-255">
+      <select id="mode">
+        <option value="discovery">discovery (빠른 활성 호스트 탐지)</option>
+        <option value="full">full (포트/서비스/OS 포함, 느림)</option>
+      </select>
+      <button id="scanBtn">스캔 시작</button>
+    </div>
+  </details>
+
   <div id="status"></div>
   <div id="error"></div>
+  <div id="warning"></div>
   <div id="meta"></div>
   <table id="resultTable" style="display:none">
     <thead>
-      <tr><th>IP</th><th>상태</th><th>MAC</th><th>벤더</th><th>호스트명</th><th>OS</th><th>열린 포트</th></tr>
+      <tr><th>IP</th><th>호스트명</th><th>제조사</th><th>MAC</th><th>상태</th><th>OS</th><th>열린 포트</th></tr>
     </thead>
     <tbody></tbody>
   </table>
 
 <script>
+const scanLocalBtn = document.getElementById('scanLocalBtn');
+const csvBtn = document.getElementById('csvBtn');
 const btn = document.getElementById('scanBtn');
 const statusEl = document.getElementById('status');
 const errorEl = document.getElementById('error');
+const warningEl = document.getElementById('warning');
 const metaEl = document.getElementById('meta');
 const table = document.getElementById('resultTable');
 const tbody = table.querySelector('tbody');
+
+let currentScanFile = null;
 
 function addCell(tr, text) {
   const td = document.createElement('td');
@@ -53,13 +75,97 @@ function addCell(tr, text) {
   tr.appendChild(td);
 }
 
+function renderHosts(hosts) {
+  tbody.innerHTML = '';
+  for (const host of hosts) {
+    const ports = (host.ports || [])
+      .filter((p) => p.state === 'open')
+      .map((p) => `${p.protocol}/${p.port}${p.service ? ' ' + p.service : ''}`)
+      .join(', ');
+
+    const tr = document.createElement('tr');
+    addCell(tr, host.ip);
+    addCell(tr, host.hostname || '-');
+    addCell(tr, host.vendor || '-');
+    addCell(tr, host.mac || '-');
+    addCell(tr, host.state);
+    addCell(tr, host.os_guess || '-');
+    addCell(tr, ports || '-');
+    tbody.appendChild(tr);
+  }
+  table.style.display = hosts.length ? 'table' : 'none';
+}
+
+function tryAutoDownloadCsv(scanFile) {
+  const a = document.createElement('a');
+  a.href = `/api/scan-files/${scanFile}/csv`;
+  a.download = '';
+  document.body.appendChild(a);
+  try {
+    a.click();
+  } catch (e) {
+    // 자동 다운로드 실패는 무시 — "CSV 다운로드" 버튼으로 항상 재시도 가능
+  }
+  a.remove();
+}
+
+function handleScanResult(data) {
+  metaEl.textContent = `대상: ${data.target} / 발견된 호스트: ${data.hosts.length}개`;
+  warningEl.textContent = data.warning || '';
+  renderHosts(data.hosts);
+  statusEl.textContent = data.hosts.length ? '' : '활성 호스트를 찾지 못했습니다.';
+
+  if (data.scan_file) {
+    currentScanFile = data.scan_file;
+    csvBtn.disabled = false;
+    tryAutoDownloadCsv(currentScanFile);
+  }
+}
+
+async function runScan(body, { onError } = {}) {
+  errorEl.textContent = '';
+  warningEl.textContent = '';
+  metaEl.textContent = '';
+  csvBtn.disabled = true;
+  currentScanFile = null;
+
+  try {
+    const res = await fetch(body.url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body.payload || {}),
+    });
+    const data = await res.json();
+
+    if (!res.ok) {
+      errorEl.textContent = data.error || '스캔에 실패했습니다.';
+      if (onError) onError();
+      return;
+    }
+    handleScanResult(data);
+  } catch (e) {
+    errorEl.textContent = '요청 중 오류가 발생했습니다: ' + e;
+    if (onError) onError();
+  }
+}
+
+scanLocalBtn.addEventListener('click', async () => {
+  scanLocalBtn.disabled = true;
+  scanLocalBtn.textContent = '스캔 중...';
+  statusEl.textContent = '내 네트워크 대역을 감지하고 스캔 중입니다...';
+
+  await runScan(
+    { url: '/api/scan-local' },
+    { onError: () => { scanLocalBtn.textContent = '다시 감지'; } }
+  );
+
+  scanLocalBtn.disabled = false;
+  if (scanLocalBtn.textContent === '스캔 중...') scanLocalBtn.textContent = '내 네트워크 스캔';
+});
+
 btn.addEventListener('click', async () => {
   const target = document.getElementById('target').value.trim();
   const mode = document.getElementById('mode').value;
-  errorEl.textContent = '';
-  table.style.display = 'none';
-  tbody.innerHTML = '';
-  metaEl.textContent = '';
 
   if (!target) {
     errorEl.textContent = 'IP 대역을 입력하세요.';
@@ -68,47 +174,12 @@ btn.addEventListener('click', async () => {
 
   btn.disabled = true;
   statusEl.textContent = '스캔 중... (대역이 클수록 오래 걸릴 수 있습니다)';
+  await runScan({ url: '/api/scan', payload: { target, mode } });
+  btn.disabled = false;
+});
 
-  try {
-    const res = await fetch('/api/scan', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ target, mode }),
-    });
-    const data = await res.json();
-
-    if (!res.ok) {
-      errorEl.textContent = data.error || '스캔에 실패했습니다.';
-      return;
-    }
-
-    metaEl.textContent =
-      `대상: ${data.target} / 모드: ${data.mode} / 발견된 호스트: ${data.hosts.length}개 / 저장 위치: ${data.saved_to}`;
-
-    for (const host of data.hosts) {
-      const ports = (host.ports || [])
-        .filter((p) => p.state === 'open')
-        .map((p) => `${p.protocol}/${p.port}${p.service ? ' ' + p.service : ''}`)
-        .join(', ');
-
-      const tr = document.createElement('tr');
-      addCell(tr, host.ip);
-      addCell(tr, host.state);
-      addCell(tr, host.mac || '-');
-      addCell(tr, host.vendor || '-');
-      addCell(tr, host.hostname || '-');
-      addCell(tr, host.os_guess || '-');
-      addCell(tr, ports || '-');
-      tbody.appendChild(tr);
-    }
-
-    table.style.display = data.hosts.length ? 'table' : 'none';
-    statusEl.textContent = data.hosts.length ? '' : '활성 호스트를 찾지 못했습니다.';
-  } catch (e) {
-    errorEl.textContent = '요청 중 오류가 발생했습니다: ' + e;
-  } finally {
-    btn.disabled = false;
-  }
+csvBtn.addEventListener('click', () => {
+  if (currentScanFile) tryAutoDownloadCsv(currentScanFile);
 });
 </script>
 </body>
