@@ -45,7 +45,20 @@ pip install pyinstaller
 pyinstaller --onefile --name ip_search --add-data "src/templates;templates" run_app.py
 ```
 
-결과물은 `dist/ip_search.exe`. **배포 대상 PC에도 nmap은 따로 설치되어 있어야 한다** (exe에는 포함되지 않음, `full` 모드는 관리자 권한 필요). exe와 같은 폴더에 `config.yaml`(또는 `config.example.yaml`)을 함께 두면 그 파일을 읽는다.
+결과물은 `dist/ip_search.exe`. 이 경우 **배포 대상 PC에도 nmap이 따로 설치되어 있어야 한다** (exe에는 포함되지 않음). exe와 같은 폴더에 `config.yaml`(또는 `config.example.yaml`)을 함께 두면 그 파일을 읽는다.
+
+### nmap을 포함한 배포판
+`scripts/build_dist.py`를 쓰면 exe 빌드와 함께, 로컬에 설치된 nmap 바이너리 일부(실행에 필요한 것만, Zenmap GUI 등은 제외)를 `dist/nmap/`에 복사해 번들로 만들어준다. `ip_search.exe`는 같은 폴더의 `nmap/nmap.exe`를 시스템 PATH보다 우선해서 찾는다.
+
+```
+pip install pyinstaller
+python scripts/build_dist.py                              # 기본: C:\Program Files (x86)\Nmap 에서 복사
+python scripts/build_dist.py "C:\다른\nmap\설치경로"        # 다른 경로에서 복사하고 싶을 때
+```
+
+`dist/` 폴더(ip_search.exe + nmap/ + config.example.yaml)를 그대로 압축해서 배포하면 된다.
+
+**Npcap은 포함되지 않는다.** nmap이 윈도우에서 패킷을 주고받는 데 쓰는 커널 드라이버라 휴대용으로 묶을 수 없고, 재배포 조건도 nmap 본체와 달라서 각 PC에 최초 1회 [npcap.com](https://npcap.com)에서 직접 설치해야 한다. 그 이후로는 폴더만 복사해서 재사용 가능하다.
 
 ## 주의
 스캔 트래픽은 IDS/IPS에 공격으로 오탐될 수 있으니 보안팀에 사전 공유하고, 자신이 관리 권한을 가진 네트워크 대역에만 실행할 것.

@@ -10,7 +10,7 @@ from flask import Flask, Response, jsonify, render_template, request
 from .config import load_config
 from .csv_export import hosts_to_csv_bytes
 from .netinfo import NetworkDetectionError, get_local_subnet_range
-from .scanner import ScanError, run_scan
+from .scanner import ScanError, find_bundled_nmap, run_scan
 
 SCANS_DIR = Path("data/scans")
 MAX_HOSTS = 4096
@@ -73,6 +73,7 @@ def create_app(config_path: str = "config.yaml") -> Flask:
     app = Flask(__name__, template_folder=_templates_dir())
     config = load_config(config_path)
     app.config["SCAN_MODES"] = config["scan"]["modes"]
+    app.config["NMAP_PATH"] = find_bundled_nmap()
 
     @app.get("/")
     def index():
@@ -93,7 +94,7 @@ def create_app(config_path: str = "config.yaml") -> Flask:
             return jsonify({"error": str(e)}), 400
 
         try:
-            result = run_scan([target], modes[mode])
+            result = run_scan([target], modes[mode], nmap_path=app.config["NMAP_PATH"])
         except ScanError as e:
             return jsonify({"error": str(e)}), 500
 
@@ -122,7 +123,7 @@ def create_app(config_path: str = "config.yaml") -> Flask:
             return jsonify({"error": str(e)}), 400
 
         try:
-            result = run_scan([target], modes[mode])
+            result = run_scan([target], modes[mode], nmap_path=app.config["NMAP_PATH"])
         except ScanError as e:
             return jsonify({"error": str(e)}), 500
 

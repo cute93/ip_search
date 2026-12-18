@@ -1,18 +1,12 @@
-import sys
 import threading
 import webbrowser
 from pathlib import Path
 
+from src.paths import app_dir
 from src.web import create_app
 
 HOST = "127.0.0.1"
 PORT = 5000
-
-
-def app_dir() -> Path:
-    if getattr(sys, "frozen", False):
-        return Path(sys.executable).parent
-    return Path(__file__).parent
 
 
 def resolve_config_path() -> Path:

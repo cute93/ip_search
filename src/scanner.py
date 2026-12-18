@@ -3,6 +3,8 @@ from datetime import datetime, timezone
 
 import nmap
 
+from .paths import app_dir
+
 NBSTAT_NAME_RE = re.compile(r"NetBIOS name:\s*([^,\s]+)")
 SMB_COMPUTER_NAME_RE = re.compile(r"Computer name:\s*(.+)")
 SMB_OS_RE = re.compile(r"^OS:\s*(.+)", re.MULTILINE)
@@ -60,15 +62,25 @@ class ScanError(RuntimeError):
     pass
 
 
-def run_scan(targets: list[str], nmap_args: str) -> dict:
+def find_bundled_nmap() -> str | None:
+    """배포판에 함께 들어있는 휴대용 nmap.exe를 찾는다 (없으면 None, 시스템 PATH로 대체)."""
+    candidate = app_dir() / "nmap" / "nmap.exe"
+    return str(candidate) if candidate.is_file() else None
+
+
+def run_scan(targets: list[str], nmap_args: str, nmap_path: str | None = None) -> dict:
     """nmap을 실행해 대상 호스트 목록과 포트 정보를 수집한다.
+
+    nmap_path가 주어지면 해당 경로의 nmap을 우선 사용하고(배포판에 번들된 휴대용
+    nmap), 없으면 시스템 PATH에서 찾는다.
 
     Returns:
         {"started_at", "finished_at", "hosts": [{"ip", "mac", "vendor", "hostname",
          "state", "os_guess", "os_accuracy", "ports": [...]}]}
     """
+    search_path = (nmap_path, "nmap") if nmap_path else ("nmap",)
     try:
-        scanner = nmap.PortScanner()
+        scanner = nmap.PortScanner(nmap_search_path=search_path)
         started_at = datetime.now(timezone.utc).isoformat()
         scanner.scan(hosts=" ".join(targets), arguments=nmap_args)
     except nmap.PortScannerError as e:
