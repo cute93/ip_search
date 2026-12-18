@@ -1,6 +1,7 @@
 import ipaddress
 import json
 import re
+import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -15,6 +16,12 @@ SCANS_DIR = Path("data/scans")
 MAX_HOSTS = 4096
 RANGE_RE = re.compile(r"^(\d{1,3}\.\d{1,3}\.\d{1,3})\.(\d{1,3})-(\d{1,3})$")
 SCAN_FILENAME_RE = re.compile(r"^\d{8}T\d{6}Z_[0-9A-Za-z_]+\.json$")
+
+
+def _templates_dir() -> str:
+    # PyInstaller(--onefile)로 빌드되면 데이터 파일이 sys._MEIPASS 아래로 풀린다.
+    base = Path(getattr(sys, "_MEIPASS", Path(__file__).parent))
+    return str(base / "templates")
 
 
 class TargetError(ValueError):
@@ -63,7 +70,7 @@ def save_scan_json(target: str, mode: str, nmap_args: str, result: dict) -> Path
 
 
 def create_app(config_path: str = "config.yaml") -> Flask:
-    app = Flask(__name__)
+    app = Flask(__name__, template_folder=_templates_dir())
     config = load_config(config_path)
     app.config["SCAN_MODES"] = config["scan"]["modes"]
 
