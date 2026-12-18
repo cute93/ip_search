@@ -1,6 +1,59 @@
+import re
 from datetime import datetime, timezone
 
 import nmap
+
+NBSTAT_NAME_RE = re.compile(r"NetBIOS name:\s*([^,\s]+)")
+SMB_COMPUTER_NAME_RE = re.compile(r"Computer name:\s*(.+)")
+SMB_OS_RE = re.compile(r"^OS:\s*(.+)", re.MULTILINE)
+HEX_ESCAPE_RUN_RE = re.compile(r"(?:\\x[0-9A-Fa-f]{2})+")
+HEX_BYTE_RE = re.compile(r"\\x([0-9A-Fa-f]{2})")
+
+
+def _decode_nmap_hex_escapes(text: str) -> str:
+    """NetBIOS 이름은 유니코드가 아닌 로컬 코드페이지(예: 한글 CP949)로 전송되는 경우가
+    많아, nmap이 유효한 UTF-8이 아닌 바이트를 '\\xHH' 리터럴로 이스케이프해 내보낸다.
+    해당 바이트열을 복원해 cp949로 재해석한다."""
+
+    def repl(match: re.Match) -> str:
+        raw = bytes(int(b, 16) for b in HEX_BYTE_RE.findall(match.group(0)))
+        try:
+            return raw.decode("cp949")
+        except UnicodeDecodeError:
+            return raw.decode("utf-8", errors="replace")
+
+    return HEX_ESCAPE_RUN_RE.sub(repl, text).replace("\x00", "").strip()
+
+
+def _hostscript_output(host_data, script_id: str) -> str | None:
+    for script in host_data.get("hostscript", []):
+        if script.get("id") == script_id:
+            return script.get("output", "")
+    return None
+
+
+def _nbstat_hostname(host_data) -> str | None:
+    output = _hostscript_output(host_data, "nbstat")
+    if not output:
+        return None
+    match = NBSTAT_NAME_RE.search(output)
+    return _decode_nmap_hex_escapes(match.group(1)) if match else None
+
+
+def _smb_hostname(host_data) -> str | None:
+    output = _hostscript_output(host_data, "smb-os-discovery")
+    if not output:
+        return None
+    match = SMB_COMPUTER_NAME_RE.search(output)
+    return _decode_nmap_hex_escapes(match.group(1)) if match else None
+
+
+def _smb_os(host_data) -> str | None:
+    output = _hostscript_output(host_data, "smb-os-discovery")
+    if not output:
+        return None
+    match = SMB_OS_RE.search(output)
+    return match.group(1).strip() if match else None
 
 
 class ScanError(RuntimeError):
@@ -31,6 +84,10 @@ def run_scan(targets: list[str], nmap_args: str) -> dict:
         vendor = host_data.get("vendor", {}).get(mac) if mac else None
         hostnames = host_data.get("hostnames", [])
         hostname = hostnames[0]["name"] if hostnames and hostnames[0].get("name") else None
+        if not hostname:
+            hostname = _smb_hostname(host_data)
+        if not hostname:
+            hostname = _nbstat_hostname(host_data)
 
         os_guess = None
         os_accuracy = None
@@ -38,6 +95,8 @@ def run_scan(targets: list[str], nmap_args: str) -> dict:
         if osmatches:
             os_guess = osmatches[0].get("name")
             os_accuracy = int(osmatches[0].get("accuracy", 0))
+        else:
+            os_guess = _smb_os(host_data)
 
         ports = []
         for proto in host_data.all_protocols() if hasattr(host_data, "all_protocols") else []:

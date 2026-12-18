@@ -5,6 +5,7 @@ scan:
   modes:
     discovery: "-sn"
     full: "-sV -O --max-rate 300"
+    local_discovery: "-p139,445 --script smb-os-discovery,nbstat"
 
 db:
   path: "data/ip_search.db"

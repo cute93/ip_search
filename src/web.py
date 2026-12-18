@@ -1,17 +1,27 @@
 import ipaddress
 import json
 import re
+import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
-from flask import Flask, jsonify, render_template, request
+from flask import Flask, Response, jsonify, render_template, request
 
 from .config import load_config
+from .csv_export import hosts_to_csv_bytes
+from .netinfo import NetworkDetectionError, get_local_subnet_range
 from .scanner import ScanError, run_scan
 
 SCANS_DIR = Path("data/scans")
 MAX_HOSTS = 4096
 RANGE_RE = re.compile(r"^(\d{1,3}\.\d{1,3}\.\d{1,3})\.(\d{1,3})-(\d{1,3})$")
+SCAN_FILENAME_RE = re.compile(r"^\d{8}T\d{6}Z_[0-9A-Za-z_]+\.json$")
+
+
+def _templates_dir() -> str:
+    # PyInstaller(--onefile)로 빌드되면 데이터 파일이 sys._MEIPASS 아래로 풀린다.
+    base = Path(getattr(sys, "_MEIPASS", Path(__file__).parent))
+    return str(base / "templates")
 
 
 class TargetError(ValueError):
@@ -60,7 +70,7 @@ def save_scan_json(target: str, mode: str, nmap_args: str, result: dict) -> Path
 
 
 def create_app(config_path: str = "config.yaml") -> Flask:
-    app = Flask(__name__)
+    app = Flask(__name__, template_folder=_templates_dir())
     config = load_config(config_path)
     app.config["SCAN_MODES"] = config["scan"]["modes"]
 
@@ -91,7 +101,64 @@ def create_app(config_path: str = "config.yaml") -> Flask:
         result["target"] = target
         result["mode"] = mode
         result["saved_to"] = str(saved_path)
+        result["scan_file"] = saved_path.name
         return jsonify(result)
+
+    @app.post("/api/scan-local")
+    def api_scan_local():
+        modes = app.config["SCAN_MODES"]
+        mode = "local_discovery"
+        if mode not in modes:
+            return jsonify({"error": f"설정에 '{mode}' 모드가 없습니다."}), 500
+
+        try:
+            target = get_local_subnet_range()
+        except NetworkDetectionError as e:
+            return jsonify({"error": str(e)}), 503
+
+        try:
+            target = validate_target(target)
+        except TargetError as e:
+            return jsonify({"error": str(e)}), 400
+
+        try:
+            result = run_scan([target], modes[mode])
+        except ScanError as e:
+            return jsonify({"error": str(e)}), 500
+
+        saved_path = save_scan_json(target, mode, modes[mode], result)
+        result["target"] = target
+        result["mode"] = mode
+        result["detected_target"] = target
+        result["saved_to"] = str(saved_path)
+        result["scan_file"] = saved_path.name
+
+        hosts_with_mac = [h for h in result["hosts"] if h.get("mac") or h.get("vendor")]
+        if result["hosts"] and not hosts_with_mac:
+            result["warning"] = (
+                "MAC/제조사 정보를 얻지 못했습니다. 관리자 권한으로 재실행이 필요할 수 있습니다."
+            )
+
+        return jsonify(result)
+
+    @app.get("/api/scan-files/<filename>/csv")
+    def api_scan_file_csv(filename: str):
+        if not SCAN_FILENAME_RE.match(filename):
+            return jsonify({"error": "잘못된 파일명입니다."}), 404
+
+        path = (SCANS_DIR / filename).resolve()
+        if SCANS_DIR.resolve() not in path.parents or not path.is_file():
+            return jsonify({"error": "스캔 결과 파일을 찾을 수 없습니다."}), 404
+
+        with path.open("r", encoding="utf-8") as f:
+            data = json.load(f)
+
+        csv_bytes = hosts_to_csv_bytes(data.get("hosts", []))
+        return Response(
+            csv_bytes,
+            mimetype="text/csv",
+            headers={"Content-Disposition": f'attachment; filename="{path.stem}.csv"'},
+        )
 
     return app
 

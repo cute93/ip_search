@@ -37,5 +37,15 @@ python -m src.web
 ```
 입력 형식: CIDR(`10.13.55.0/24`) 또는 마지막 옥텟 범위(`10.13.55.0-255`), 한 번에 최대 4096개 호스트.
 
+## 실행파일(.exe) 빌드
+Python 설치 없이 배포하고 싶을 때, PyInstaller로 단일 실행파일을 만들 수 있다. 실행 시 브라우저가 자동으로 열린다.
+
+```
+pip install pyinstaller
+pyinstaller --onefile --name ip_search --add-data "src/templates;templates" run_app.py
+```
+
+결과물은 `dist/ip_search.exe`. **배포 대상 PC에도 nmap은 따로 설치되어 있어야 한다** (exe에는 포함되지 않음, `full` 모드는 관리자 권한 필요). exe와 같은 폴더에 `config.yaml`(또는 `config.example.yaml`)을 함께 두면 그 파일을 읽는다.
+
 ## 주의
 스캔 트래픽은 IDS/IPS에 공격으로 오탐될 수 있으니 보안팀에 사전 공유하고, 자신이 관리 권한을 가진 네트워크 대역에만 실행할 것.
