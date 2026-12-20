@@ -29,26 +29,34 @@ python -m src.cli report --csv out.csv       # CSV로 내보내기
 python -m src.cli diff                       # 최근 두 스캔 간 호스트 변경 비교
 ```
 
+## 네이티브 윈도우 GUI
+브라우저 없이, tkinter로 만든 독립 창에서 바로 쓸 수 있다. 추가 런타임 설치 없이 (tkinter는 파이썬 표준 라이브러리) 동작한다.
+```
+python run_gui.py
+```
+"내 네트워크 스캔" 버튼 하나로 바로 결과가 뜨고, "CSV 저장" 버튼으로 원하는 위치에 저장한다. "직접 입력" 토글을 펼치면 CIDR(`10.13.55.0/24`)이나 마지막 옥텟 범위(`10.13.55.0-255`)를 수동으로 넣어 discovery/full 모드로도 스캔할 수 있다(한 번에 최대 4096개 호스트). 스캔마다 결과가 `data/scans/`에 JSON으로도 남는다.
+
 ## 웹 UI
-브라우저에서 IP 대역을 입력하고 스캔 버튼을 누르면 결과를 바로 확인할 수 있다. 스캔마다 결과가 `data/scans/`에 JSON 파일로 저장된다.
+브라우저 기반으로 쓰고 싶으면 이 방식도 그대로 남아있다(API로 다른 프로그램과 연동할 때도 유용).
 ```
 python -m src.web
 # http://127.0.0.1:5000 접속
 ```
-입력 형식: CIDR(`10.13.55.0/24`) 또는 마지막 옥텟 범위(`10.13.55.0-255`), 한 번에 최대 4096개 호스트.
 
 ## 실행파일(.exe) 빌드
-Python 설치 없이 배포하고 싶을 때, PyInstaller로 단일 실행파일을 만들 수 있다. 실행 시 브라우저가 자동으로 열린다.
+Python 설치 없이 배포하고 싶을 때, PyInstaller로 단일 실행파일을 만들 수 있다. `--windowed`로 빌드하므로 콘솔창 없이 GUI 창만 뜬다.
 
 ```
 pip install pyinstaller
-pyinstaller --onefile --name ip_search --add-data "src/templates;templates" run_app.py
+pyinstaller --onefile --windowed --name ip_search run_gui.py
 ```
 
 결과물은 `dist/ip_search.exe`. 이 경우 **배포 대상 PC에도 nmap이 따로 설치되어 있어야 한다** (exe에는 포함되지 않음). exe와 같은 폴더에 `config.yaml`(또는 `config.example.yaml`)을 함께 두면 그 파일을 읽는다.
 
+(웹 버전을 exe로 빌드하려면 `pyinstaller --onefile --name ip_search_web --add-data "src/templates;templates" run_app.py`처럼 `run_app.py`를 대상으로 하면 된다.)
+
 ### nmap을 포함한 배포판
-`scripts/build_dist.py`를 쓰면 exe 빌드와 함께, 로컬에 설치된 nmap 바이너리 일부(실행에 필요한 것만, Zenmap GUI 등은 제외)를 `dist/nmap/`에 복사해 번들로 만들어준다. `ip_search.exe`는 같은 폴더의 `nmap/nmap.exe`를 시스템 PATH보다 우선해서 찾는다.
+`scripts/build_dist.py`를 쓰면 (네이티브 GUI) exe 빌드와 함께, 로컬에 설치된 nmap 바이너리 일부(실행에 필요한 것만, Zenmap GUI 등은 제외)를 `dist/nmap/`에 복사해 번들로 만들어준다. `ip_search.exe`는 같은 폴더의 `nmap/nmap.exe`를 시스템 PATH보다 우선해서 찾는다.
 
 ```
 pip install pyinstaller
