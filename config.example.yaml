@@ -1,0 +1,11 @@
+scan:
+  # 관리 권한을 보유한 내부망 대역만 명시할 것
+  targets:
+    - "192.168.0.0/24"
+  modes:
+    discovery: "-sn"
+    full: "-sV -O --max-rate 300"
+    local_discovery: "-p139,445 --script smb-os-discovery,nbstat"
+
+db:
+  path: "data/ip_search.db"
