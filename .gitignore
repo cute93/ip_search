@@ -5,4 +5,5 @@ data/
 config.yaml
 build/
 dist/
+release/
 *.spec

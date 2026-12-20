@@ -55,8 +55,8 @@ pyinstaller --onefile --windowed --name ip_search run_gui.py
 
 (웹 버전을 exe로 빌드하려면 `pyinstaller --onefile --name ip_search_web --add-data "src/templates;templates" run_app.py`처럼 `run_app.py`를 대상으로 하면 된다.)
 
-### nmap을 포함한 배포판
-`scripts/build_dist.py`를 쓰면 (네이티브 GUI) exe 빌드와 함께, 로컬에 설치된 nmap 바이너리 일부(실행에 필요한 것만, Zenmap GUI 등은 제외)를 `dist/nmap/`에 복사해 번들로 만들어준다. `ip_search.exe`는 같은 폴더의 `nmap/nmap.exe`를 시스템 PATH보다 우선해서 찾는다.
+### 포터블 배포판 (nmap 포함 + zip 압축)
+`scripts/build_dist.py`를 쓰면 (네이티브 GUI) exe 빌드와 함께, 로컬에 설치된 nmap 바이너리 일부(실행에 필요한 것만, Zenmap GUI 등은 제외)를 `dist/nmap/`에 복사해 번들로 만들고, `INSTALL.txt` 설치 안내문을 넣은 뒤 `release/ip_search_portable.zip`으로 통째로 압축까지 해준다. `ip_search.exe`는 같은 폴더의 `nmap/nmap.exe`를 시스템 PATH보다 우선해서 찾으므로, 대상 PC에 Python/nmap을 따로 설치할 필요 없이 이 zip 하나만 전달하면 된다(Npcap은 예외 - 아래 참고).
 
 ```
 pip install pyinstaller
@@ -64,7 +64,7 @@ python scripts/build_dist.py                              # 기본: C:\Program F
 python scripts/build_dist.py "C:\다른\nmap\설치경로"        # 다른 경로에서 복사하고 싶을 때
 ```
 
-`dist/` 폴더(ip_search.exe + nmap/ + config.example.yaml)를 그대로 압축해서 배포하면 된다.
+받는 사람은 `release/ip_search_portable.zip`의 압축만 풀고 `INSTALL.txt`대로 하면 된다. `dist/`는 매번 빌드 전에 완전히 비우고 새로 만들기 때문에, 실행 중 생성되는 `data/scans/` 스캔 기록(실제 호스트명·개인정보가 들어있을 수 있다)이 실수로 배포판에 섞여 들어가지 않는다.
 
 **Npcap은 포함되지 않는다.** nmap이 윈도우에서 패킷을 주고받는 데 쓰는 커널 드라이버라 휴대용으로 묶을 수 없고, 재배포 조건도 nmap 본체와 달라서 각 PC에 최초 1회 [npcap.com](https://npcap.com)에서 직접 설치해야 한다. 그 이후로는 폴더만 복사해서 재사용 가능하다.
 
